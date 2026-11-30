@@ -91,7 +91,13 @@ def test_actual_diagnostics_benchmark_and_strict_json():
     assert summary["detection_rate"] == 1
     assert summary["control_false_alarm_rate"] == 0
     assert report["by_scenario"]["missing_channel"]["median_latency_samples"] is None
-    assert report["by_scenario"]["stuck_at"]["median_latency_samples"] == 3
+    # Stuck-at holds the last pre-fault value, which contributes the first
+    # observation of the four-sample flatline run. Three injected readings
+    # therefore trigger an alert two sample positions after onset.
+    assert report["by_scenario"]["stuck_at"]["median_latency_samples"] == 2
+    for case in report["cases"]:
+        if case["scenario"] == "stuck_at":
+            assert case["first_alert_sample"] == ONSET_SAMPLE + 2
     assert report["by_scenario"]["upper_rail"]["median_latency_samples"] == 3
     assert report["by_scenario"]["loop_low_alarm"]["median_latency_samples"] == 3
     assert report["by_scenario"]["intermittent_dropout"]["median_latency_samples"] == 5

@@ -32,7 +32,10 @@ relationship.
 Temporal faults start at zero-based sample 16. Starting with 12 supplied
 samples, the benchmark evaluates successive prefixes only; the first alert
 position is the last sample in the triggering prefix. No future observations
-are passed to the diagnostic. Missing-column faults are assessed once on the
+are passed to the diagnostic. A stuck-at injection holds the last pre-fault
+measurement, so that observation can legitimately contribute to the
+qualifying flatline run; latency is still measured from the injection onset.
+Missing-column faults are assessed once on the
 whole window and have no meaningful sample onset or latency.
 
 The fixed configuration is deliberately transparent in the benchmark source.
