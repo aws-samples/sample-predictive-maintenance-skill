@@ -1,52 +1,19 @@
-# Optional sensor flatline diagnostics
+# Monitoring and sensor diagnostics
 
-A sensor can continue delivering finite readings after a measurement channel
-stops responding to a changing physical quantity. The `pdm.monitoring.flatline`
-module detects suspiciously constant or near-constant **consecutive readings**,
-independently of statistical distribution drift.
+`pdm.monitoring` checks the telemetry that feeds a deployed model. Every
+check is opt-in: none is wired into training or the SageMaker/edge inference
+handlers. Each reports observable symptoms, not a confirmed hardware fault,
+and each needs per-channel configuration based on the instrumentation. Run
+them on a window of raw telemetry before imputation or zero-filling.
 
-Run the check on one asset's ordered telemetry window before imputation,
-aggregation that destroys sample order, or missing-feature zero-fill. Supply
-explicit per-channel configuration based on instrumentation resolution and
-expected operating conditions.
+| Check | Question it answers | API | Guide |
+|---|---|---|---|
+| Distribution drift and sensor availability | Did a channel disappear, become mostly unusable, or shift its distribution? | `detect_drift` | [`pdm/README.md`](../README.md#sensor-availability-and-distribution-drift-monitoring) |
+| Flatline | Is a channel stuck at, or near, one value? | `detect_flatlines` | [flatline.md](flatline.md) |
+| Saturation | Does a channel sit at its lower or upper measurement rail? | `detect_saturation` | [saturation.md](saturation.md) |
+| 4-20 mA current loop | Is a transmitter in a low or high alarm band? | `detect_current_loop` | [current_loop.md](current_loop.md) |
+| Dropout | Are there recurring short or sustained gaps in valid readings? | `detect_dropouts` | [dropout.md](dropout.md) |
+| Plausibility | Do synchronized measurements agree with P = V x I or V = R x I? | `check_plausibility` | [plausibility.md](plausibility.md) |
 
-```python
-from pdm.monitoring.flatline import FlatlineConfig, detect_flatlines
-
-results = detect_flatlines(telemetry, {
-    "motor_current_a": FlatlineConfig(tolerance=0.02, min_consecutive_samples=60),
-    "bus_voltage_v": FlatlineConfig(tolerance=0.1, min_consecutive_samples=120),
-})
-for sensor in results:
-    print(sensor.feature, sensor.status.value,
-          sensor.longest_flatline_run, sensor.ongoing)
-```
-
-These numbers are illustrative, not universal electrical limits. The tolerance
-is a maximum peak-to-peak range in the channel's own units, inclusive of the
-boundary (subject to ordinary floating-point representation). The run length is
-a count of consecutive supplied rows, not seconds. Do not combine unrelated
-assets or sampling sessions. If timestamp gaps matter, partition the data into
-continuous sessions first; this function does not infer missing timestamps.
-
-| Result | Interpretation |
-|---|---|
-| `missing_column` | Configured channel absent |
-| `insufficient_samples` | No consecutive valid run long enough for assessment |
-| `no_flatline_detected` | Sufficient contiguous readings, no qualifying flatline |
-| `suspected_flatline` | At least one qualifying near-constant run |
-
-Null, non-numeric and non-finite values interrupt a run. A slow ramp cannot
-qualify simply because adjacent values differ by less than the tolerance:
-the entire run must stay within the configured range. The report includes
-the longest valid run, longest flatline run, and trailing flatline run.
-`ongoing` means the trailing run meets the configured minimum; a historical
-flatline that recovered remains visible in the report.
-
-A constant measurement, including zero current, can be entirely normal when
-equipment is stopped or regulated. Enable this diagnostic only for channels
-and operating regimes where variation is expected. It does not diagnose a
-physical open circuit, ADC clipping, a frozen transmitter, or a specific
-electrical fault. Correlate with operating state, independent measurements and
-hardware diagnostics before taking action. It is an opt-in utility; it does not
-change inference or existing drift alerts.
+All public names are importable from `pdm.monitoring`, for example
+`from pdm.monitoring import detect_flatlines, FlatlineConfig`.

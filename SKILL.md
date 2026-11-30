@@ -89,6 +89,7 @@ Use this skill when the user:
     │   ├── __init__.py
     │   ├── model.py                 # SurvivalPredictor(PDMModel)
     │   └── train.py                 # CLI
+    ├── monitoring/                  # Drift detection + opt-in sensor diagnostics (flatline, saturation, 4-20 mA, dropout, plausibility); see monitoring/README.md
     ├── deployment/
     │   ├── __init__.py
     │   ├── batch.py                 # Batch inference utilities

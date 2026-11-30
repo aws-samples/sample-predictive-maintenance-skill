@@ -232,3 +232,14 @@ class TestSensorHealth:
     def test_invalid_monitoring_configuration(self, kwargs):
         with pytest.raises(ValueError):
             detect_drift(pd.DataFrame({"x": [0.0]}), _sensor_baselines("x"), **kwargs)
+
+
+def test_public_api_exports_all_diagnostics():
+    import pdm.monitoring as monitoring
+
+    for name in ("detect_flatlines", "detect_saturation", "detect_current_loop",
+                 "detect_dropouts", "check_plausibility", "FlatlineConfig",
+                 "SaturationConfig", "CurrentLoopConfig", "DropoutConfig",
+                 "PlausibilityConfig"):
+        assert name in monitoring.__all__
+        assert hasattr(monitoring, name)

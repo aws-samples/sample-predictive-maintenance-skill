@@ -13,6 +13,8 @@ from numbers import Integral, Real
 import numpy as np
 import pandas as pd
 
+from pdm.monitoring._common import finite_real
+
 
 class CurrentBand(str, Enum):
     INVALID = "invalid"
@@ -32,18 +34,6 @@ class CurrentLoopStatus(str, Enum):
     SUSPECTED_ALARM = "suspected_alarm"
 
 
-def _finite_real(value, name: str) -> float:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
-        raise ValueError(f"{name} must be a finite real number")
-    try:
-        number = float(value)
-    except (OverflowError, ValueError) as exc:
-        raise ValueError(f"{name} must be a finite real number") from exc
-    if not math.isfinite(number):
-        raise ValueError(f"{name} must be a finite real number")
-    return number
-
-
 @dataclass(frozen=True)
 class CurrentLoopConfig:
     """Explicitly ordered unipolar current thresholds and alarm persistence."""
@@ -61,7 +51,7 @@ class CurrentLoopConfig:
             "low_alarm_ma", "low_measurement_ma", "nominal_min_ma",
             "nominal_max_ma", "high_measurement_ma", "high_alarm_ma",
         )
-        values = [_finite_real(getattr(self, name), name) for name in names]
+        values = [finite_real(getattr(self, name), name) for name in names]
         if values[0] < 0 or not all(a < b for a, b in zip(values, values[1:])):
             raise ValueError("current thresholds must be nonnegative and strictly increasing")
         minimum = self.min_consecutive_samples
