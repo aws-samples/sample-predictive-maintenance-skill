@@ -218,3 +218,76 @@ The `predictions` field depends on the model formulation:
 ## Greengrass Deployment
 
 See `infrastructure/edge/README.md` for CDK deployment and `scripts/deploy_edge.sh` for automated deployment.
+
+
+## Optional local sensor health monitoring
+
+The inference component can evaluate the existing six electronics diagnostics
+on raw readings before model feature alignment or zero-fill. This is disabled
+by default. Use a JSON file with `--sensor-monitoring-config` for local replay,
+or set the Greengrass component's `SensorMonitoring` configuration object to
+the same structure (empty object disables monitoring).
+
+```json
+{
+  "window_samples": 120,
+  "warmup_samples": 10,
+  "report_every": 10,
+  "max_gap_seconds": 15,
+  "flatlines": {
+    "motor_current_a": {"tolerance": 0.01, "min_consecutive_samples": 5}
+  },
+  "saturation": {
+    "adc_code": {"lower_limit": 0, "upper_limit": 4095, "min_consecutive_samples": 5}
+  },
+  "dropouts": {
+    "motor_current_a": {"min_recovered_episodes": 3, "sustained_run_samples": 10}
+  }
+}
+```
+
+For example, save this object to sensor-monitoring.json and add
+`--sensor-monitoring-config sensor-monitoring.json` to the local command.
+For Greengrass, merge the object into the existing component configuration
+under SensorMonitoring. No changes to the MQTT access policy are required.
+The local CLI configuration takes precedence if supplied.
+
+Other supported keys are `current_loops`, `plausibility` (relation string and
+input column array), and `baselines` (array of raw-channel FeatureBaseline
+objects, not aggregated model features), with optional `min_samples` and
+`max_unusable_fraction`. Each rule uses the corresponding monitoring
+dataclass fields; see [monitoring guides](../pdm/monitoring/README.md).
+The availability check emits sensor-health results, not distribution drift.
+Example thresholds are illustrative, not hardware recommendations.
+
+The monitor retains only configured channels in a bounded rolling window.
+Reports begin after warm-up and recur every configured number of accepted
+readings. A source timeout, non-increasing monotonic receipt time, receipt
+gap above max_gap_seconds, known continuity-token change or component
+restart resets the window. CSV replay provides a continuity token for the
+last delivered cycle, so unrelated replay cycles are not joined. Custom
+sources can override the optional SensorSource.continuity_token property
+when they know the session boundary.
+
+Each source must represent one device and provide synchronized raw
+measurements in a single reading for physical plausibility checks. Receipt
+times are not acquisition timestamps; queued samples can arrive in bursts.
+No resampling or missing timestamp reconstruction is performed. A timeout
+resets the diagnostic window rather than fabricating a sensor reading.
+An omitted key is missing within a window if that channel was otherwise
+observed; a never-observed configured channel remains absent.
+
+Reports are strict JSON in local component logs (stderr in local mode),
+with diagnostic results, accepted sample count and window size. They do
+not modify the prediction payload, suppress predictions or publish to an
+additional MQTT topic. Invalid explicit configuration fails startup;
+runtime diagnostic exceptions log an error and reset the window while
+inference continues. There is no persistent report store, offline MQTT
+delivery guarantee, or hard real-time timing guarantee. Memory is bounded
+by the configured window and channel count; each report rescans the window,
+so choose cadence and window size for the target hardware. This is
+observational monitoring, not a hardware safety interlock.
+
+Offline regression tests use synthetic samples and mocked model/publisher
+calls. Actual Greengrass deployment and embedded hardware validation
+remain separate.

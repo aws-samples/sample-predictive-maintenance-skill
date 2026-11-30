@@ -35,6 +35,7 @@ class EdgeInferenceComponent:
         sensor_source: SensorSource,
         interval: float,
         local_mode: bool = False,
+        monitoring_config: dict | None = None,
     ):
         self.model_dir = model_dir
         self.sensor_source = sensor_source
@@ -44,6 +45,38 @@ class EdgeInferenceComponent:
         self.ipc_client = None
         self.prediction_topic = None
         self.thing_name = "local-device"
+        self.monitor = None
+        self._monitoring_override = monitoring_config is not None
+        self._monitoring_token = None
+        if monitoring_config:
+            self._configure_monitoring(monitoring_config)
+
+    def _configure_monitoring(self, config):
+        from pdm.monitoring.edge import EdgeSensorMonitor
+
+        self.monitor = EdgeSensorMonitor(config)
+        logger.info("Local sensor monitoring enabled")
+
+    def _observe_sensor_health(self, reading):
+        if self.monitor is None:
+            return
+        try:
+            token = self.sensor_source.continuity_token
+            if token != self._monitoring_token:
+                self.monitor.reset()
+                self._monitoring_token = token
+            if reading is None:
+                self.monitor.reset()
+                return
+            report = self.monitor.observe(reading, time.monotonic())
+            if report is not None:
+                report["device_id"] = self.thing_name
+                logger.info("Sensor health: %s", json.dumps(report, allow_nan=False))
+        except Exception:
+            # Monitoring is observational: an internal failure must not
+            # suppress inference or produce a misleading diagnostic report.
+            logger.exception("Sensor monitoring failed; resetting local window")
+            self.monitor.reset()
 
     def load_model(self):
         sys.path.insert(0, str(Path(__file__).parent))
@@ -69,6 +102,7 @@ class EdgeInferenceComponent:
         self.ipc_client = GreengrassCoreIPCClientV2()
         self.thing_name = os.getenv("AWS_IOT_THING_NAME", "unknown-thing")
 
+        config = None
         try:
             config = self.ipc_client.get_configuration()
             self.prediction_topic = config.value.get(
@@ -76,6 +110,15 @@ class EdgeInferenceComponent:
             )
         except Exception:
             self.prediction_topic = f"things/{self.thing_name}/pdm/predictions"
+
+        if not self._monitoring_override:
+            # Configuration errors are not swallowed by the prediction-topic
+            # fallback. An explicitly enabled but invalid monitor fails startup.
+            remote = config.value.get("SensorMonitoring", {}) if config is not None else {}
+            if not isinstance(remote, dict):
+                raise ValueError("SensorMonitoring must be a configuration object")
+            if remote:
+                self._configure_monitoring(remote)
 
         logger.info(f"IPC initialized — publishing to: {self.prediction_topic}")
 
@@ -110,12 +153,15 @@ class EdgeInferenceComponent:
     def run(self):
         self.load_model()
         self.setup_ipc()
+        if self.monitor is not None:
+            self.monitor.reset()
         self.sensor_source.start()
         logger.info(f"Inference loop started (interval={self.interval}s, source={self.sensor_source.name})")
 
         try:
             while self.running:
                 reading = self.sensor_source.read(timeout=self.interval * 2)
+                self._observe_sensor_health(reading)
                 if reading is None:
                     continue
 
@@ -145,7 +191,14 @@ def main():
     parser.add_argument("--source", type=str, default="csv", help="Sensor source type (default: csv)")
     parser.add_argument("--csv-path", type=Path, help="Path to sensor CSV (for csv source)")
     parser.add_argument("--interval", type=float, default=60.0, help="Seconds between readings")
+    parser.add_argument("--sensor-monitoring-config", type=Path,
+                        help="Optional local JSON sensor monitoring configuration")
     args = parser.parse_args()
+    monitoring_config = None
+    if args.sensor_monitoring_config is not None:
+        monitoring_config = json.loads(args.sensor_monitoring_config.read_text())
+        if not isinstance(monitoring_config, dict):
+            parser.error("sensor monitoring configuration must be a JSON object")
 
     base = Path(os.getenv("COMPONENT_DIR", Path(__file__).parent))
     model_dir = args.model_dir or base / "model"
@@ -157,6 +210,7 @@ def main():
         sensor_source=sensor_source,
         interval=args.interval,
         local_mode=args.local,
+        monitoring_config=monitoring_config,
     )
 
     def handle_signal(signum, frame):

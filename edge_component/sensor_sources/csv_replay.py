@@ -34,6 +34,11 @@ class CsvReplaySource(SensorSource):
         self._queue: queue.Queue = queue.Queue(maxsize=10)
         self._thread: threading.Thread | None = None
         self._running = False
+        self._continuity_token = None
+
+    @property
+    def continuity_token(self):
+        return self._continuity_token
 
     @property
     def name(self) -> str:
@@ -48,7 +53,9 @@ class CsvReplaySource(SensorSource):
 
     def read(self, timeout: float) -> dict | None:
         try:
-            return self._queue.get(timeout=timeout)
+            row, cycle = self._queue.get(timeout=timeout)
+            self._continuity_token = cycle
+            return row
         except queue.Empty:
             return None
 
@@ -63,7 +70,7 @@ class CsvReplaySource(SensorSource):
         idx = 0
         while self._running:
             row = df.iloc[idx % len(df)]
-            self._queue.put(row.to_dict())
+            self._queue.put((row.to_dict(), idx // len(df)))
             idx += 1
             if idx % len(df) == 0:
                 logger.info("CsvReplaySource: looping back to start of dataset")
