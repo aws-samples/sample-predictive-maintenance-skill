@@ -9,10 +9,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 import math
-from numbers import Integral, Real
+from numbers import Integral
 
 import numpy as np
 import pandas as pd
+
+from pdm.monitoring._common import finite_real, reading
 
 
 class Relation(str, Enum):
@@ -26,18 +28,6 @@ class PlausibilityStatus(str, Enum):
     INSUFFICIENT_SAMPLES = "insufficient_samples"
     NO_VIOLATION = "no_violation"
     SUSPECTED_INCONSISTENCY = "suspected_inconsistency"
-
-
-def _finite_real(value, name: str) -> float:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
-        raise ValueError(f"{name} must be a finite real number")
-    try:
-        number = float(value)
-    except (ValueError, OverflowError) as exc:
-        raise ValueError(f"{name} must be a finite real number") from exc
-    if not math.isfinite(number):
-        raise ValueError(f"{name} must be a finite real number")
-    return number
 
 
 @dataclass(frozen=True)
@@ -68,7 +58,7 @@ class PlausibilityConfig:
         if len(set(columns)) != len(columns):
             raise ValueError("measured and input columns must be distinct")
         for name in ("absolute_tolerance", "relative_tolerance"):
-            value = _finite_real(getattr(self, name), name)
+            value = finite_real(getattr(self, name), name)
             if value < 0:
                 raise ValueError(f"{name} must be nonnegative")
             object.__setattr__(self, name, value)
@@ -106,16 +96,6 @@ class PlausibilityResult:
         return self.trailing_violation_run >= self.min_consecutive_samples
 
 
-def _reading(value) -> float | None:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (Real, str)):
-        return None
-    try:
-        number = float(value)
-    except (ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) else None
-
-
 def _check_rule(
     name: str, data: pd.DataFrame, config: PlausibilityConfig
 ) -> PlausibilityResult:
@@ -132,7 +112,7 @@ def _check_rule(
     evaluated_run = longest_evaluated = run = longest = 0
     max_residual = None
     for row in data.loc[:, list(columns)].itertuples(index=False, name=None):
-        values = [_reading(value) for value in row]
+        values = [reading(value) for value in row]
         # Negative resistance is outside this passive-resistor rule's domain.
         if any(value is None for value in values) or (
             config.relation == Relation.OHMS_LAW and values[1] < 0

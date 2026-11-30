@@ -8,11 +8,12 @@ cannot be inferred from this utility; use explicit missing observations.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-import math
-from numbers import Integral, Real
+from numbers import Integral
 
 import numpy as np
 import pandas as pd
+
+from pdm.monitoring._common import reading
 
 
 class DropoutStatus(str, Enum):
@@ -83,16 +84,6 @@ class DropoutResult:
         return self.trailing_dropout_run >= self.config.sustained_run_samples
 
 
-def _is_finite_reading(value) -> bool:
-    # Do not convert timestamps, booleans or complex values to amplitudes.
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (Real, str)):
-        return False
-    try:
-        return math.isfinite(float(value))
-    except (ValueError, OverflowError):
-        return False
-
-
 def _check_channel(
     feature: str, readings: pd.Series, config: DropoutConfig
 ) -> DropoutResult:
@@ -106,7 +97,7 @@ def _check_channel(
     # transitions between them do not artificially split a dropout episode.
     missing_mask = readings.isna().to_numpy()
     for missing, value in zip(missing_mask, readings):
-        if missing or not _is_finite_reading(value):
+        if missing or not reading(value) is not None:
             if missing:
                 n_missing += 1
             else:

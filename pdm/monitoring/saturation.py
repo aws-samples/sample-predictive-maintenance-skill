@@ -8,11 +8,12 @@ clipped samples. Analyze one asset's ordered, unmodified telemetry at a time.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-import math
-from numbers import Integral, Real
+from numbers import Integral
 
 import numpy as np
 import pandas as pd
+
+from pdm.monitoring._common import finite_real, reading
 
 
 class SaturationStatus(str, Enum):
@@ -20,18 +21,6 @@ class SaturationStatus(str, Enum):
     INSUFFICIENT_SAMPLES = "insufficient_samples"
     NO_SATURATION_DETECTED = "no_saturation_detected"
     SUSPECTED_SATURATION = "suspected_saturation"
-
-
-def _finite_real(value, name: str) -> float:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
-        raise ValueError(f"{name} must be a finite real number")
-    try:
-        number = float(value)
-    except (OverflowError, ValueError) as exc:
-        raise ValueError(f"{name} must be a finite real number") from exc
-    if not math.isfinite(number):
-        raise ValueError(f"{name} must be a finite real number")
-    return number
 
 
 @dataclass(frozen=True)
@@ -49,9 +38,9 @@ class SaturationConfig:
     rail_fraction_threshold: float | None = None
 
     def __post_init__(self):
-        lower = _finite_real(self.lower_limit, "lower_limit")
-        upper = _finite_real(self.upper_limit, "upper_limit")
-        tolerance = _finite_real(self.tolerance, "tolerance")
+        lower = finite_real(self.lower_limit, "lower_limit")
+        upper = finite_real(self.upper_limit, "upper_limit")
+        tolerance = finite_real(self.tolerance, "tolerance")
         if lower >= upper:
             raise ValueError("lower_limit must be less than upper_limit")
         if tolerance < 0 or lower + tolerance >= upper - tolerance:
@@ -61,7 +50,7 @@ class SaturationConfig:
                 or self.min_consecutive_samples < 2):
             raise ValueError("min_consecutive_samples must be an integer >= 2")
         if self.rail_fraction_threshold is not None:
-            fraction = _finite_real(self.rail_fraction_threshold, "rail_fraction_threshold")
+            fraction = finite_real(self.rail_fraction_threshold, "rail_fraction_threshold")
             if not 0 < fraction <= 1:
                 raise ValueError("rail_fraction_threshold must be in (0, 1]")
             object.__setattr__(self, "rail_fraction_threshold", fraction)
@@ -115,18 +104,6 @@ class SaturationResult:
         return self.lower.ongoing or self.upper.ongoing
 
 
-def _reading(value) -> float | None:
-    # A timestamp, boolean, complex value or missing value is not a real
-    # analog amplitude. Numeric strings from telemetry ingestion are accepted.
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (Real, str)):
-        return None
-    try:
-        number = float(value)
-    except (ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) else None
-
-
 def _check_channel(
     feature: str, readings: pd.Series, config: SaturationConfig
 ) -> SaturationResult:
@@ -139,7 +116,7 @@ def _check_channel(
     upper_band = config.upper_limit - config.tolerance
 
     for raw in readings:
-        value = _reading(raw)
+        value = reading(raw)
         rail = None
         if value is None:
             n_invalid += 1
