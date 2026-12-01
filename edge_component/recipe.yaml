@@ -11,6 +11,7 @@ ComponentConfiguration:
     DataDir: "{artifacts:decompressedPath}/pdm-inference/data"
     SensorSource: "csv"
     InferenceIntervalSeconds: "60"
+    SensorMonitoring: {}
     accessControl:
       aws.greengrass.ipc.mqttproxy:
         com.example.PdmEdgeInference:mqttproxy:1:

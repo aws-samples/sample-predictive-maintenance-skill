@@ -29,6 +29,15 @@ class SensorSource(ABC):
         """Human-readable name for logging (e.g., 'csv-replay', 'opcua')."""
         ...
 
+    @property
+    def continuity_token(self):
+        """Optional session identity for the last delivered reading.
+
+        Sources may override this when they know a replay/session boundary.
+        Existing sources need not implement it. A change resets monitoring.
+        """
+        return None
+
     @abstractmethod
     def start(self) -> None:
         """Initialize the source (open connections, start background threads).
