@@ -17,3 +17,6 @@ them on a window of raw telemetry before imputation or zero-filling.
 
 All public names are importable from `pdm.monitoring`, for example
 `from pdm.monitoring import detect_flatlines, FlatlineConfig`.
+
+For reproducible synthetic fault scenarios and detection/false-alarm/latency
+metrics, see [sensor_fault_benchmark.md](sensor_fault_benchmark.md).
