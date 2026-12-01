@@ -18,10 +18,14 @@ Run with `python -u` to see tqdm progress bars with ETA in real time.
 """
 import json
 import os
+from typing import TYPE_CHECKING
 
 import boto3
 import pandas as pd
 from autogluon.tabular import TabularPredictor
+
+if TYPE_CHECKING:
+    from pdm.deployment.sensor_monitoring import BatchSensorMonitoringConfig
 
 
 def load_telemetry_window(bucket: str, prefix: str, target_date: str, lookback_days: int, region: str) -> pd.DataFrame:
@@ -184,7 +188,11 @@ class BatchInferencePipeline:
 
     Subclass and override `load_metadata()` and `engineer_features()` to customize
     for your project. The run() method handles the full pipeline:
-    load telemetry → aggregate → join metadata → engineer → predict → upload.
+    load telemetry → optional sensor monitoring → aggregate → join metadata → engineer → predict → upload.
+
+    Pass a monitoring_config to evaluate raw telemetry before aggregation.
+    The separate last_sensor_health_report is not uploaded or used to change
+    predictions. See pdm/monitoring/batch_monitoring.md for the contract.
 
     Usage:
         class MyPipeline(BatchInferencePipeline):
@@ -214,6 +222,7 @@ class BatchInferencePipeline:
         model_dir: str | None = None,
         lookback_days: int = 7,
         region: str | None = None,
+        monitoring_config: "BatchSensorMonitoringConfig | None" = None,
     ):
         self.input_bucket = input_bucket
         self.output_bucket = output_bucket
@@ -221,6 +230,8 @@ class BatchInferencePipeline:
         self.entity_col = entity_col
         self.lookback_days = lookback_days
         self.region = region or os.environ.get("AWS_REGION", "eu-central-1")
+        self.monitoring_config = monitoring_config
+        self.last_sensor_health_report = None
 
         # Auto-detect Processing Job environment
         if os.path.isdir("/opt/ml/processing/model"):
@@ -240,6 +251,7 @@ class BatchInferencePipeline:
         """Execute the full batch inference pipeline."""
         from datetime import date, timedelta
 
+        self.last_sensor_health_report = None
         if target_date is None:
             target_date = str(date.today() - timedelta(days=1))
 
@@ -251,6 +263,14 @@ class BatchInferencePipeline:
             self.input_bucket, self.telemetry_prefix, target_date, self.lookback_days, self.region
         )
         print(f"  Loaded {len(telemetry)} rows")
+
+        if self.monitoring_config is not None:
+            from pdm.deployment.sensor_monitoring import monitor_batch_telemetry
+
+            self.last_sensor_health_report = monitor_batch_telemetry(
+                telemetry, self.monitoring_config, entity_col=self.entity_col
+            )
+            self.last_sensor_health_report["prediction_date"] = target_date
 
         # 2. Aggregate
         print("\n[2/4] Aggregating per device...")
