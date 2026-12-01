@@ -227,3 +227,25 @@ def test_opt_in_schema_failure_is_visible_and_clears_previous_report(monkeypatch
     assert enabled.last_sensor_health_report is None
     predict.assert_not_called()
     cloud.assert_not_called()
+
+
+def test_fail_open_continues_predictions_and_records_error(monkeypatch):
+    raw = frame([("a", "i", 0, 1), ("a", "i", 1, 1)])
+    bad = raw.drop(columns="ts")
+    monkeypatch.setattr(batch, "load_telemetry_window", lambda *args: bad)
+    monkeypatch.setattr(batch, "predict_proba",
+                        lambda _, data: pd.DataFrame({"fault_proba": data["i_mean"] / 10}))
+    s3 = Mock()
+    monkeypatch.setattr(batch.boto3, "client", lambda *args, **kwargs: s3)
+    pipeline = Pipeline("in", "out", monitoring_fail_open=True,
+                        monitoring_config=config(flatlines={"i": FlatlineConfig(0, 2)}))
+    predictions = pipeline.run("2026-01-02")
+    assert len(predictions) == 1
+    assert pipeline.last_sensor_health_report is None
+    assert "missing monitoring columns" in pipeline.last_sensor_health_error
+    s3.upload_file.assert_called_once()
+    # The error is cleared on a subsequent successful run.
+    monkeypatch.setattr(batch, "load_telemetry_window", lambda *args: raw.copy())
+    pipeline.run("2026-01-02")
+    assert pipeline.last_sensor_health_error is None
+    assert pipeline.last_sensor_health_report is not None

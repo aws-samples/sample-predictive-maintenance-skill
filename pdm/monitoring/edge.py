@@ -6,7 +6,7 @@ timestamps. No MQTT, inference, or filesystem operations are performed here.
 
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import fields
 import math
 from numbers import Integral, Real
 
@@ -18,11 +18,14 @@ from pdm.monitoring import (
     Relation, SaturationConfig, check_plausibility, detect_current_loop,
     detect_drift, detect_dropouts, detect_flatlines, detect_saturation,
 )
-from pdm.monitoring._common import reading
+from pdm.monitoring._common import normalize_reading, result_details
 from pdm.monitoring.baseline import FeatureBaseline
 
 
 def _positive_integer(value, name):
+    # Greengrass configuration may deliver JSON integers as whole-number floats.
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
     if (isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral)
             or value < 1):
         raise ValueError(f"{name} must be a positive integer")
@@ -36,33 +39,17 @@ def _positive_real(value, name):
     return float(value)
 
 
+def _whole_numbers_as_int(cls, args):
+    """Convert whole-number floats to int for integer fields of ``cls``."""
+    integer_fields = {f.name for f in fields(cls) if f.type in (int, "int")}
+    return {k: int(v) if k in integer_fields and isinstance(v, float) and v.is_integer() else v
+            for k, v in args.items()}
+
+
 def _mapping(value, name):
     if not isinstance(value, Mapping):
         raise ValueError(f"{name} must be an object")
     return value
-
-
-def _normalize(value):
-    missing = pd.isna(value)
-    if isinstance(missing, (bool, np.bool_)) and missing:
-        return None
-    number = reading(value)
-    return number if number is not None else "invalid"
-
-
-def _details(result):
-    out = asdict(result)
-    for attr in (
-        "unusable_fraction", "rail_fraction", "dropout_fraction",
-        "violation_fraction", "n_measurement", "ongoing", "ongoing_dropout",
-        "ongoing_sustained", "intermittent_suspected", "sustained_suspected",
-        "low_alarm_suspected", "high_alarm_suspected",
-    ):
-        if hasattr(result, attr):
-            out[attr] = getattr(result, attr)
-    if hasattr(result, "severity"):
-        out["severity"] = result.severity.value
-    return out
 
 
 class EdgeSensorMonitor:
@@ -105,7 +92,7 @@ class EdgeSensorMonitor:
             raise ValueError("baselines must be an array")
         self.baselines = []
         for raw in baseline_data:
-            baseline = FeatureBaseline(**_mapping(raw, "baseline"))
+            baseline = FeatureBaseline(**_whole_numbers_as_int(FeatureBaseline, _mapping(raw, "baseline")))
             if (not isinstance(baseline.name, str) or not baseline.name.strip()
                     or isinstance(baseline.n_samples, bool)
                     or not isinstance(baseline.n_samples, Integral)
@@ -141,7 +128,7 @@ class EdgeSensorMonitor:
                     if not isinstance(args["inputs"], (list, tuple)):
                         raise ValueError("plausibility inputs must be an array")
                     args["inputs"] = tuple(args["inputs"])
-                rule = cls(**args)
+                rule = cls(**_whole_numbers_as_int(cls, args))
                 if cls is DropoutConfig:
                     needed = max(rule.sustained_run_samples,
                                  2 * rule.min_recovered_episodes + 1)
@@ -185,7 +172,7 @@ class EdgeSensorMonitor:
             if delta <= 0 or delta > self.max_gap_seconds:
                 self.reset()
         self._last_receipt = float(received_at)
-        self._rows.append({key: _normalize(sample[key])
+        self._rows.append({key: normalize_reading(sample[key])
                            for key in self.columns if key in sample})
         self._accepted += 1
         if (self._accepted < self.warmup_samples
@@ -200,9 +187,9 @@ class EdgeSensorMonitor:
                 data, self.baselines, min_samples=self.min_samples,
                 max_unusable_fraction=self.max_unusable_fraction,
             )
-            results["availability"] = [_details(r) for r in report.sensor_health_results]
+            results["availability"] = [result_details(r) for r in report.sensor_health_results]
         for name, rules, detector in self.checks:
-            results[name] = [_details(r) for r in detector(data, rules)]
+            results[name] = [result_details(r) for r in detector(data, rules)]
         return {
             "schema_version": 1,
             "window_samples": len(self._rows),

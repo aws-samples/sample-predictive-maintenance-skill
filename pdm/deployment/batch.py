@@ -223,6 +223,7 @@ class BatchInferencePipeline:
         lookback_days: int = 7,
         region: str | None = None,
         monitoring_config: "BatchSensorMonitoringConfig | None" = None,
+        monitoring_fail_open: bool = False,
     ):
         self.input_bucket = input_bucket
         self.output_bucket = output_bucket
@@ -232,6 +233,8 @@ class BatchInferencePipeline:
         self.region = region or os.environ.get("AWS_REGION", "eu-central-1")
         self.monitoring_config = monitoring_config
         self.last_sensor_health_report = None
+        self.last_sensor_health_error = None
+        self.monitoring_fail_open = monitoring_fail_open
 
         # Auto-detect Processing Job environment
         if os.path.isdir("/opt/ml/processing/model"):
@@ -252,6 +255,7 @@ class BatchInferencePipeline:
         from datetime import date, timedelta
 
         self.last_sensor_health_report = None
+        self.last_sensor_health_error = None
         if target_date is None:
             target_date = str(date.today() - timedelta(days=1))
 
@@ -267,10 +271,18 @@ class BatchInferencePipeline:
         if self.monitoring_config is not None:
             from pdm.deployment.sensor_monitoring import monitor_batch_telemetry
 
-            self.last_sensor_health_report = monitor_batch_telemetry(
-                telemetry, self.monitoring_config, entity_col=self.entity_col
-            )
-            self.last_sensor_health_report["prediction_date"] = target_date
+            try:
+                report = monitor_batch_telemetry(
+                    telemetry, self.monitoring_config, entity_col=self.entity_col
+                )
+            except Exception as exc:
+                if not self.monitoring_fail_open:
+                    raise
+                self.last_sensor_health_error = f"{type(exc).__name__}: {exc}"
+                print(f"  WARNING: sensor monitoring skipped ({self.last_sensor_health_error})")
+            else:
+                report["prediction_date"] = target_date
+                self.last_sensor_health_report = report
 
         # 2. Aggregate
         print("\n[2/4] Aggregating per device...")

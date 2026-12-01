@@ -6,7 +6,7 @@ timestamp union of only the required channels, with absent cells unusable.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import math
 from numbers import Integral, Real
@@ -19,7 +19,7 @@ from pdm.monitoring import (
     SaturationConfig, check_plausibility, detect_current_loop, detect_drift,
     detect_dropouts, detect_flatlines, detect_saturation,
 )
-from pdm.monitoring._common import reading
+from pdm.monitoring._common import normalize_reading, result_details
 from pdm.monitoring.baseline import FeatureBaseline
 
 
@@ -100,17 +100,6 @@ class BatchSensorMonitoringConfig:
             raise ValueError("configure at least one sensor diagnostic")
 
 
-def _normalize_reading(value):
-    # Preserve explicit nulls separately from invalid amplitudes. The public
-    # drift/flatline APIs use numeric coercion; avoid converting timestamps,
-    # complex values or booleans into apparently valid amplitudes.
-    missing = pd.isna(value)
-    if isinstance(missing, (bool, np.bool_)) and missing:
-        return None
-    number = reading(value)
-    return number if number is not None else "invalid"
-
-
 def _segments(wide, gap):
     if wide.empty:
         yield wide
@@ -121,24 +110,12 @@ def _segments(wide, gap):
 
 
 def _record(check, name, window, result):
-    details = asdict(result)
-    # Include public derived fields that dataclasses.asdict does not include.
-    for attr in (
-        "unusable_fraction", "rail_fraction", "dropout_fraction",
-        "violation_fraction", "n_measurement", "ongoing", "ongoing_dropout",
-        "ongoing_sustained", "intermittent_suspected", "sustained_suspected",
-        "low_alarm_suspected", "high_alarm_suspected",
-    ):
-        if hasattr(result, attr):
-            details[attr] = getattr(result, attr)
-    if hasattr(result, "severity"):
-        details["severity"] = result.severity.value
     return {
         "check": check,
         "name": name,
         "start": window.index[0].isoformat() if len(window) else None,
         "end": window.index[-1].isoformat() if len(window) else None,
-        "result": details,
+        "result": result_details(result),
     }
 
 
@@ -153,7 +130,7 @@ def _device_report(rows, config):
     for name, group in rows.groupby("sensor_name", sort=False, observed=True):
         # Object dtype preserves the distinction between null and invalid.
         channels[name] = pd.Series(
-            [_normalize_reading(value) for value in group["sample_value"]],
+            [normalize_reading(value) for value in group["sample_value"]],
             index=pd.DatetimeIndex(group["_time"]), dtype=object,
         ).sort_index()
 

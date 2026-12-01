@@ -57,6 +57,15 @@ sessions can occur within the configured maximum gap; no session identifier
 is inferred. Do not configure cross-channel rules for signals whose
 timestamp equality does not establish meaningful synchronization.
 
+## Input schema
+
+The adapter expects the long format used by `load_telemetry_window` and
+`aggregate_telemetry`: `entity_col` (default `device_id`), `sensor_name`,
+`sample_value` and the configured `timestamp_col`. A subclass that overrides
+`load_telemetry_window` with a different schema must supply these columns
+(or run monitoring itself via `monitor_batch_telemetry`); otherwise the run
+raises a missing-columns error, or is skipped with `monitoring_fail_open`.
+
 ## Output and failure contract
 
 The JSON-compatible report contains one entry per observed device, with
@@ -75,9 +84,10 @@ is automatically uploaded; callers may persist it separately under their
 own output-bucket permissions. The input bucket remains read-only.
 
 Invalid monitoring inputs or configuration raise explicitly before
-aggregation rather than silently returning a misleading report. The
-monitoring-enabled run then stops; callers wanting different failure
-policies must handle that explicitly. When monitoring is disabled, the
+aggregation rather than silently returning a misleading report, and the
+run stops. Pass `monitoring_fail_open=True` to continue with predictions
+instead: the report stays `None`, the failure is printed and recorded in
+`last_sensor_health_error`, and the attribute is reset on every run. When monitoring is disabled, the
 legacy path has no timestamp requirement or monitoring work. A report
 generated successfully can remain available if a subsequent prediction or
 upload fails; its presence does not establish successful inference.

@@ -25,8 +25,10 @@ from pdm.monitoring.plausibility import (
     check_plausibility, PlausibilityConfig, PlausibilityResult, PlausibilityStatus,
     Relation,
 )
+from pdm.monitoring.edge import EdgeSensorMonitor  # after the diagnostics it imports
 
 __all__ = [
+    "EdgeSensorMonitor",
     "detect_drift",
     "DriftReport",
     "DriftSeverity",
