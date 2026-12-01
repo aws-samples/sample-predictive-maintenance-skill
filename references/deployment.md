@@ -427,7 +427,7 @@ uv run python -u batch_inference.py
 
 ## Optional: Input Telemetry Health Checks
 
-Before trusting predictions in production, the user may want to check the incoming telemetry itself. `pdm.monitoring` provides opt-in checks for missing channels and drift (`detect_drift`), stuck sensors, ADC saturation, 4-20 mA alarm currents, dropouts and physical plausibility. They report symptoms, not hardware faults, need per-channel configuration, and are not part of the deployed handlers. Run them on raw telemetry before imputation. See `pdm/monitoring/README.md`.
+Before trusting predictions in production, the user may want to check the incoming telemetry itself. `pdm.monitoring` provides opt-in checks for missing channels and drift (`detect_drift`), stuck sensors, ADC saturation, 4-20 mA alarm currents, dropouts and physical plausibility. They report symptoms, not hardware faults, need per-channel configuration, and are not part of the real-time endpoint handlers. Run them on raw telemetry before imputation. For batch, pass `monitoring_config=BatchSensorMonitoringConfig(...)` to `BatchInferencePipeline` (see `pdm/monitoring/batch_monitoring.md`). For edge, set the component's `SensorMonitoring` configuration (see `edge_component/README.md`). Both are off by default and never alter predictions.
 
 ## Phase 8C: Edge Deployment (IoT Greengrass)
 

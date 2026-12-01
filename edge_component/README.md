@@ -233,7 +233,7 @@ the same structure (empty object disables monitoring).
   "window_samples": 120,
   "warmup_samples": 10,
   "report_every": 10,
-  "max_gap_seconds": 15,
+  "max_gap_seconds": 150,
   "flatlines": {
     "motor_current_a": {"tolerance": 0.01, "min_consecutive_samples": 5}
   },
@@ -251,6 +251,12 @@ For example, save this object to sensor-monitoring.json and add
 For Greengrass, merge the object into the existing component configuration
 under SensorMonitoring. No changes to the MQTT access policy are required.
 The local CLI configuration takes precedence if supplied.
+
+`max_gap_seconds` must be at least the inference interval (60 s by default;
+startup fails otherwise, since every sample would reset the window). Greengrass
+may deliver whole numbers as floats; integer settings accept them. If the
+component configuration cannot be read at startup, a warning is logged and
+`SensorMonitoring` is not applied.
 
 Other supported keys are `current_loops`, `plausibility` (relation string and
 input column array), and `baselines` (array of raw-channel FeatureBaseline

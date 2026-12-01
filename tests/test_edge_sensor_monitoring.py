@@ -183,3 +183,27 @@ def test_csv_replay_continuity_token_follows_delivered_rows(component_module, tm
     assert source.read(0) == {"i": 2} and source.continuity_token == 0
     assert source.read(0) == {"i": 1} and source.continuity_token == 1
     assert source.read(0) is None
+
+
+def test_greengrass_whole_number_floats_are_accepted():
+    raw = config()
+    raw.update(window_samples=6.0, warmup_samples=3.0, report_every=2.0)
+    raw["flatlines"] = {"i": {"tolerance": 0, "min_consecutive_samples": 3.0}}
+    monitor = EdgeSensorMonitor(raw)
+    assert monitor.window_samples == 6
+    with pytest.raises(ValueError, match="window_samples"):
+        EdgeSensorMonitor({**raw, "window_samples": 6.5})
+
+
+def test_max_gap_below_inference_interval_fails_startup(component_module):
+    source = Source([])
+    with pytest.raises(ValueError, match="inference interval"):
+        component_module.EdgeInferenceComponent(
+            Path("."), source, 60, True, monitoring_config=config(max_gap_seconds=15))
+    component_module.EdgeInferenceComponent(
+        Path("."), source, 60, True, monitoring_config=config(max_gap_seconds=150))
+
+
+def test_monitor_is_exported_from_package():
+    from pdm.monitoring import EdgeSensorMonitor as exported
+    assert exported is EdgeSensorMonitor

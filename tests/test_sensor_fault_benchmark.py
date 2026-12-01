@@ -104,3 +104,14 @@ def test_actual_diagnostics_benchmark_and_strict_json():
     assert report["by_scenario"]["dc_power_bias"]["median_latency_samples"] == 3
     assert all(case["latency_samples"] is None or case["latency_samples"] >= 0
                for case in report["cases"])
+
+
+def test_default_seed_summary_matches_documented_results():
+    """Guards the published synthetic results against silent drift."""
+    summary = run_benchmark((0, 1, 2))["summary"]
+    assert summary["fault_cases"] == summary["detected_cases"] == 39
+    assert summary["control_false_alarms"] == 0
+    assert summary["premature_alert_cases"] == 0
+    assert summary["latency_case_count"] == 36
+    assert summary["median_latency_samples"] == 3
+    assert summary["max_latency_samples"] == 8

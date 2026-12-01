@@ -54,7 +54,15 @@ class EdgeInferenceComponent:
     def _configure_monitoring(self, config):
         from pdm.monitoring.edge import EdgeSensorMonitor
 
-        self.monitor = EdgeSensorMonitor(config)
+        monitor = EdgeSensorMonitor(config)
+        if monitor.max_gap_seconds < self.interval:
+            # Readings arrive about every `interval` seconds; a smaller gap
+            # limit would reset the window on every sample.
+            raise ValueError(
+                f"max_gap_seconds ({monitor.max_gap_seconds}) must not be smaller "
+                f"than the inference interval ({self.interval})"
+            )
+        self.monitor = monitor
         logger.info("Local sensor monitoring enabled")
 
     def _observe_sensor_health(self, reading):
@@ -109,6 +117,11 @@ class EdgeInferenceComponent:
                 "PredictionTopic", f"things/{self.thing_name}/pdm/predictions"
             )
         except Exception:
+            logger.warning(
+                "Could not read component configuration; using the default "
+                "prediction topic and no SensorMonitoring configuration",
+                exc_info=True,
+            )
             self.prediction_topic = f"things/{self.thing_name}/pdm/predictions"
 
         if not self._monitoring_override:
